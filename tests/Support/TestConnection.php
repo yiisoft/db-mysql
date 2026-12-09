@@ -13,6 +13,7 @@ final class TestConnection
 {
     private static ?string $dsn = null;
     private static ?Connection $connection = null;
+    private static ?bool $isMariadb = null;
 
     public static function getShared(): Connection
     {
@@ -50,7 +51,7 @@ final class TestConnection
 
     public static function databaseName(): string
     {
-        if (self::isMariadb()) {
+        if (self::useMariadbEnv()) {
             return getenv('YII_MARIADB_DATABASE') ?: 'yiitest';
         }
 
@@ -59,12 +60,12 @@ final class TestConnection
 
     public static function isMariadb(): bool
     {
-        return getenv('YII_MYSQL_TYPE') === 'mariadb';
+        return self::$isMariadb ??= str_contains(self::getServerVersion(), 'MariaDB');
     }
 
     private static function host(): string
     {
-        if (self::isMariadb()) {
+        if (self::useMariadbEnv()) {
             return getenv('YII_MARIADB_HOST') ?: '127.0.0.1';
         }
 
@@ -73,7 +74,7 @@ final class TestConnection
 
     private static function port(): string
     {
-        if (self::isMariadb()) {
+        if (self::useMariadbEnv()) {
             return getenv('YII_MARIADB_PORT') ?: '3306';
         }
 
@@ -82,7 +83,7 @@ final class TestConnection
 
     private static function username(): string
     {
-        if (self::isMariadb()) {
+        if (self::useMariadbEnv()) {
             return getenv('YII_MARIADB_USER') ?: 'root';
         }
 
@@ -91,10 +92,18 @@ final class TestConnection
 
     private static function password(): string
     {
-        if (self::isMariadb()) {
+        if (self::useMariadbEnv()) {
             return getenv('YII_MARIADB_PASSWORD') ?: '';
         }
 
         return getenv('YII_MYSQL_PASSWORD') ?: '';
+    }
+
+    /**
+     * Whether to use `YII_MARIADB_*` environment variables for connection parameters.
+     */
+    private static function useMariadbEnv(): bool
+    {
+        return getenv('YII_MYSQL_TYPE') === 'mariadb';
     }
 }
