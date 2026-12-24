@@ -7,6 +7,7 @@ namespace Yiisoft\Db\Mysql\Tests;
 use DateTimeImmutable;
 use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
+use PHPUnit\Framework\Attributes\TestWith;
 use Yiisoft\Db\Command\CommandInterface;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Constraint\Index;
@@ -203,7 +204,9 @@ final class SchemaTest extends CommonSchemaTest
     /**
      * @link https://github.com/yiisoft/db-mysql/issues/458
      */
-    public function testGetTableForeignKeysWithoutEmulatedPrepares(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testGetTableForeignKeysWithoutEmulatedPrepares(bool $withSchema): void
     {
         $this->loadFixture();
 
@@ -211,11 +214,16 @@ final class SchemaTest extends CommonSchemaTest
         $db->setEmulatePrepare(false);
         $db->open();
 
-        $foreignKeys = $db->getSchema()->getTableForeignKeys('order_item');
+        $schemaName = $withSchema ? TestConnection::databaseName() : '';
+        $tableName = $withSchema ? "$schemaName.order_item" : 'order_item';
+        $foreignKeys = $db->getSchema()->getTableForeignKeys($tableName);
 
         $this->assertArrayHasKey('FK_order_item_order_id', $foreignKeys);
-        $this->assertSame('order', $foreignKeys['FK_order_item_order_id']->foreignTableName);
-        $this->assertSame(['id'], $foreignKeys['FK_order_item_order_id']->foreignColumnNames);
+
+        $foreignKey = $foreignKeys['FK_order_item_order_id'];
+        $this->assertSame('order', $foreignKey->foreignTableName);
+        $this->assertSame(['id'], $foreignKey->foreignColumnNames);
+        $this->assertSame($schemaName, $foreignKey->foreignSchemaName);
 
         $db->close();
     }
