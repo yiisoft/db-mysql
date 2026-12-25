@@ -730,6 +730,7 @@ final class QueryBuilderTest extends CommonQueryBuilderTest
     public function testJsonOverlaps(Closure|iterable|ExpressionInterface $values, int $expectedCount): void
     {
         $db = $this->getSharedConnection();
+        $this->loadFixture();
         $serverVersion = TestConnection::getServerVersion();
 
         if ($values instanceof Closure) {
@@ -758,6 +759,7 @@ final class QueryBuilderTest extends CommonQueryBuilderTest
     public function testJsonOverlapsOperator(Closure|iterable|ExpressionInterface $values, int $expectedCount): void
     {
         $db = $this->getSharedConnection();
+        $this->loadFixture();
 
         if ($values instanceof Closure) {
             $values = $values($db);
