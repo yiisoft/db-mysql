@@ -27,6 +27,8 @@ use function substr;
 
 /**
  * Implements a DML (Data Manipulation Language) SQL statements for MySQL, MariaDB.
+ *
+ * @phpstan-import-type ParamsType from \Yiisoft\Db\Connection\ConnectionInterface
  */
 final class DMLQueryBuilder extends AbstractDMLQueryBuilder
 {
@@ -223,9 +225,10 @@ EXECUTE autoincrement_stmt";
 
     /**
      * @param string[] $columnNames
+     * @param mixed[]|QueryInterface $insertColumns
+     * @param ParamsType $params
      *
-     * @return string[] Prepared column values for using in a SQL statement.
-     * @psalm-return array<string, string>
+     * @return array<string, string> Prepared column values for using in a SQL statement.
      */
     private function prepareColumnValues(
         TableSchema $tableSchema,

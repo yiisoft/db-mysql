@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Yiisoft\Db\Mysql;
 
 use PDO;
-use PDOStatement;
 use Throwable;
 use Yiisoft\Db\Driver\Pdo\AbstractPdoCommand;
 use Yiisoft\Db\Exception\IntegrityException;
@@ -85,7 +84,7 @@ final class Command extends AbstractPdoCommand
             if ($column->isAutoIncrement()) {
                 $value = $this->db->getLastInsertId();
             } else {
-                /** @var array $columns */
+                /** @var mixed[] $columns */
                 $value = $columns[$name] ?? $column->getDefaultValue();
             }
 
@@ -119,11 +118,10 @@ final class Command extends AbstractPdoCommand
         $this->setSql($sql)->bindValues($params);
         $this->queryInternal(self::QUERY_MODE_EXECUTE);
 
-        /** @psalm-var PDOStatement $this->pdoStatement */
-        $this->pdoStatement->nextRowset();
-        /** @psalm-var array<string,mixed> $result */
-        $result = $this->pdoStatement->fetch(PDO::FETCH_ASSOC);
-        $this->pdoStatement->closeCursor();
+        $this->pdoStatement->nextRowset(); // @phpstan-ignore method.nonObject
+        /** @var array<string,mixed> $result */
+        $result = $this->pdoStatement->fetch(PDO::FETCH_ASSOC); // @phpstan-ignore method.nonObject
+        $this->pdoStatement->closeCursor(); // @phpstan-ignore method.nonObject
 
         if (!$this->phpTypecasting) {
             return $result;
@@ -148,7 +146,7 @@ final class Command extends AbstractPdoCommand
         SHOW DATABASES WHERE `Database` NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')
         SQL;
 
-        return $this->setSql($sql)->queryColumn();
+        return $this->setSql($sql)->queryColumn(); // @phpstan-ignore return.type
     }
 
     protected function queryInternal(int $queryMode): mixed

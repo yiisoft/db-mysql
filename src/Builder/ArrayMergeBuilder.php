@@ -31,14 +31,6 @@ final class ArrayMergeBuilder extends MultiOperandFunctionBuilder
 {
     private const DEFAULT_OPERAND_TYPE = 'json';
 
-    /**
-     * Builds a SQL expression which merges arrays from the given {@see ArrayMerge} object.
-     *
-     * @param ArrayMerge $expression The expression to build.
-     * @param array $params The parameters to bind.
-     *
-     * @return string The SQL expression.
-     */
     protected function buildFromExpression(MultiOperandFunction $expression, array &$params): string
     {
         $operandType = $this->buildOperandType($expression->getType());

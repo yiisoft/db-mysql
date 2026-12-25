@@ -52,9 +52,9 @@ use const PREG_SET_ORDER;
  *   schema: string,
  *   table: string
  * }
- * @psalm-type ForeignKeysArray = array<
+ * @phpstan-type ForeignKeysArray = array<
  *   array-key,
- *   array {
+ *   array{
  *     name: string,
  *     column_name: string,
  *     type: string,
@@ -386,7 +386,7 @@ final class Schema extends AbstractPdoSchema
 
         /**
          * @var string $name
-         * @psalm-var ForeignKeysArray $foreignKey
+         * @var ForeignKeysArray $foreignKey
          */
         foreach ($foreignKeys as $name => $foreignKey) {
             $result[$name] = new ForeignKey(
@@ -518,6 +518,9 @@ final class Schema extends AbstractPdoSchema
         return $column;
     }
 
+    /**
+     * @return list<string>
+     */
     private function getJsonColumns(TableSchemaInterface $table): array
     {
         $sql = $this->getCreateTableSql($table);

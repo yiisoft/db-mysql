@@ -12,6 +12,7 @@
 - New #482: Add MySQL/MariaDB implementation of `UuidValue` expression (@KalimeroMK)
 - New #380: Support `$cascade` in `Command::dropTable()` by dropping the foreign keys that reference the table after
   the table (@KalimeroMK)
+- Chg #494: Replace Psalm with PHPStan (@vjik)
 
 ## 2.0.0 December 05, 2025
 
