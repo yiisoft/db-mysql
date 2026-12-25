@@ -6,6 +6,7 @@ namespace Yiisoft\Db\Mysql;
 
 use PDO;
 use PDOStatement;
+use Throwable;
 use Yiisoft\Db\Driver\Pdo\AbstractPdoCommand;
 use Yiisoft\Db\Exception\IntegrityException;
 use Yiisoft\Db\Exception\NotSupportedException;
@@ -157,26 +158,35 @@ final class Command extends AbstractPdoCommand
         }
 
         $table = $this->cascadeDropTable;
+        $existed = $this->baseTableExists($table);
         $foreignKeyChecks = (int) $this->db->createCommand('SELECT @@FOREIGN_KEY_CHECKS')->queryScalar();
 
         $this->db->createCommand('SET FOREIGN_KEY_CHECKS = 0')->execute();
 
         try {
-            $result = $this->queryWithReconnect($queryMode);
+            /**
+             * No reconnect here: a new connection would have `FOREIGN_KEY_CHECKS` enabled again.
+             */
+            $result = parent::queryInternal($queryMode);
 
-            /** @var Schema $schema */
-            $schema = $this->db->getSchema();
-
-            foreach ($schema->getForeignKeysReferencingTable($table) as $foreignKey) {
-                $referencingTable = $foreignKey['schemaName'] === ''
-                    ? $foreignKey['tableName']
-                    : $foreignKey['schemaName'] . '.' . $foreignKey['tableName'];
-
-                $this->db->createCommand()->dropForeignKey($referencingTable, $foreignKey['name'])->execute();
+            /**
+             * Foreign keys are left alone when no base table was dropped: the table did not exist, or a temporary
+             * table with the same name was dropped instead.
+             */
+            if ($existed && !$this->baseTableExists($table)) {
+                $this->dropForeignKeysReferencingTable($table);
             }
-        } finally {
-            $this->db->createCommand("SET FOREIGN_KEY_CHECKS = $foreignKeyChecks")->execute();
+        } catch (Throwable $e) {
+            try {
+                $this->setForeignKeyChecks($foreignKeyChecks);
+            } catch (Throwable) {
+                // The original exception is the one to report.
+            }
+
+            throw $e;
         }
+
+        $this->setForeignKeyChecks($foreignKeyChecks);
 
         return $result;
     }
@@ -201,6 +211,45 @@ final class Command extends AbstractPdoCommand
         } finally {
             restore_error_handler();
         }
+    }
+
+    private function baseTableExists(string $table): bool
+    {
+        $sql = <<<SQL
+        SELECT 1
+        FROM `information_schema`.`TABLES`
+        WHERE
+            `TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+            `TABLE_NAME` = :tableName AND
+            `TABLE_TYPE` = 'BASE TABLE'
+        SQL;
+
+        $quoter = $this->db->getQuoter();
+        $nameParts = $quoter->getTableNameParts($quoter->getRawTableName($table));
+
+        return $this->db->createCommand($sql, [
+            ':schemaName' => $nameParts['schemaName'] ?? null,
+            ':tableName' => $nameParts['name'],
+        ])->queryScalar() !== false;
+    }
+
+    private function dropForeignKeysReferencingTable(string $table): void
+    {
+        /** @var Schema $schema */
+        $schema = $this->db->getSchema();
+
+        foreach ($schema->getForeignKeysReferencingTable($table) as $foreignKey) {
+            $referencingTable = $foreignKey['schemaName'] === ''
+                ? $foreignKey['tableName']
+                : $foreignKey['schemaName'] . '.' . $foreignKey['tableName'];
+
+            $this->db->createCommand()->dropForeignKey($referencingTable, $foreignKey['name'])->execute();
+        }
+    }
+
+    private function setForeignKeyChecks(int $value): void
+    {
+        $this->db->createCommand("SET FOREIGN_KEY_CHECKS = $value")->execute();
     }
 
     private function queryWithReconnect(int $queryMode): mixed

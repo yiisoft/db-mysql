@@ -153,6 +153,40 @@ final class CommandTest extends CommonCommandTest
         $db->close();
     }
 
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testDropTableCascadeKeepsForeignKeysWhenNoBaseTableIsDropped(bool $temporary): void
+    {
+        $db = $this->createConnection();
+        $command = $db->createCommand();
+
+        $command->setSql('SET FOREIGN_KEY_CHECKS = 0')->execute();
+        $command->setSql('DROP TABLE IF EXISTS `drop_cascade_child`, `drop_cascade_parent`')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `drop_cascade_child` (
+                `parent_id` INT,
+                CONSTRAINT `fk_child` FOREIGN KEY (`parent_id`) REFERENCES `drop_cascade_parent` (`id`)
+            )
+            SQL,
+        )->execute();
+
+        if ($temporary) {
+            $command->setSql('CREATE TABLE `drop_cascade_parent` (`id` INT NOT NULL PRIMARY KEY)')->execute();
+            $command->setSql('CREATE TEMPORARY TABLE `drop_cascade_parent` (`id` INT)')->execute();
+        }
+
+        $command->setSql('SET FOREIGN_KEY_CHECKS = 1')->execute();
+
+        $command->dropTable('drop_cascade_parent', ifExists: true, cascade: true)->execute();
+
+        $this->assertArrayHasKey('fk_child', $db->getSchema()->getTableForeignKeys('drop_cascade_child', true));
+
+        $command->setSql('DROP TABLE `drop_cascade_child`')->execute();
+        $command->setSql('DROP TABLE IF EXISTS `drop_cascade_parent`')->execute();
+        $db->close();
+    }
+
     public function testDropTableCascadeRestoresForeignKeyChecksOnFailure(): void
     {
         $db = $this->createConnection();
