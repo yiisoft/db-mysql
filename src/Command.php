@@ -25,6 +25,25 @@ use const E_WARNING;
  */
 final class Command extends AbstractPdoCommand
 {
+    /**
+     * @var string|null The table that {@see dropTable()} was called for with `$cascade`.
+     */
+    private ?string $cascadeDropTable = null;
+
+    /**
+     * MySQL and MariaDB have no `DROP TABLE ... CASCADE`. With `$cascade` the command drops the table with
+     * `FOREIGN_KEY_CHECKS` disabled and then drops the foreign keys of other tables that reference it. Each statement
+     * is executed separately, and `FOREIGN_KEY_CHECKS` is set back to its previous value at the end.
+     */
+    public function dropTable(string $table, bool $ifExists = false, bool $cascade = false): static
+    {
+        parent::dropTable($table, $ifExists);
+
+        $this->cascadeDropTable = $cascade ? $table : null;
+
+        return $this;
+    }
+
     public function insertReturningPks(string $table, array|QueryInterface $columns): array
     {
         $tableSchema = $this->db->getSchema()->getTableSchema($table);
@@ -133,6 +152,59 @@ final class Command extends AbstractPdoCommand
 
     protected function queryInternal(int $queryMode): mixed
     {
+        if ($this->cascadeDropTable === null) {
+            return $this->queryWithReconnect($queryMode);
+        }
+
+        $table = $this->cascadeDropTable;
+        $foreignKeyChecks = (int) $this->db->createCommand('SELECT @@FOREIGN_KEY_CHECKS')->queryScalar();
+
+        $this->db->createCommand('SET FOREIGN_KEY_CHECKS = 0')->execute();
+
+        try {
+            $result = $this->queryWithReconnect($queryMode);
+
+            /** @var Schema $schema */
+            $schema = $this->db->getSchema();
+
+            foreach ($schema->getForeignKeysReferencingTable($table) as $foreignKey) {
+                $referencingTable = $foreignKey['schemaName'] === ''
+                    ? $foreignKey['tableName']
+                    : $foreignKey['schemaName'] . '.' . $foreignKey['tableName'];
+
+                $this->db->createCommand()->dropForeignKey($referencingTable, $foreignKey['name'])->execute();
+            }
+        } finally {
+            $this->db->createCommand("SET FOREIGN_KEY_CHECKS = $foreignKeyChecks")->execute();
+        }
+
+        return $result;
+    }
+
+    protected function reset(): void
+    {
+        parent::reset();
+
+        $this->cascadeDropTable = null;
+    }
+
+    protected function pdoStatementExecute(): void
+    {
+        set_error_handler(
+            static fn(int $errorNumber, string $errorString): bool
+                => str_starts_with($errorString, 'Packets out of order. Expected '),
+            E_WARNING,
+        );
+
+        try {
+            $this->pdoStatement?->execute();
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    private function queryWithReconnect(int $queryMode): mixed
+    {
         try {
             return parent::queryInternal($queryMode);
         } catch (IntegrityException $e) {
@@ -148,21 +220,6 @@ final class Command extends AbstractPdoCommand
             }
 
             throw $e;
-        }
-    }
-
-    protected function pdoStatementExecute(): void
-    {
-        set_error_handler(
-            static fn(int $errorNumber, string $errorString): bool
-                => str_starts_with($errorString, 'Packets out of order. Expected '),
-            E_WARNING,
-        );
-
-        try {
-            $this->pdoStatement?->execute();
-        } finally {
-            restore_error_handler();
         }
     }
 }

@@ -10,8 +10,8 @@
 - Bug #458: Fix "SQLSTATE[HY093]: Invalid parameter number" in `Schema::loadTableForeignKeys()` when
   `PDO::ATTR_EMULATE_PREPARES` is disabled (@KalimeroMK)
 - New #482: Add MySQL/MariaDB implementation of `UuidValue` expression (@KalimeroMK)
-- New #380: Support `$cascade` in `DDLQueryBuilder::dropTable()` by dropping the foreign keys that reference the table
-  before the table (@KalimeroMK)
+- New #380: Support `$cascade` in `Command::dropTable()` by dropping the foreign keys that reference the table after
+  the table (@KalimeroMK)
 
 ## 2.0.0 December 05, 2025
 

@@ -70,8 +70,8 @@ use const PREG_SET_ORDER;
 final class Schema extends AbstractPdoSchema
 {
     /**
-     * Returns the foreign keys of other tables that reference the table. Foreign keys of the table that reference
-     * the table itself are skipped.
+     * Returns the foreign keys of other tables that reference the table, including a table that was dropped with
+     * `FOREIGN_KEY_CHECKS` disabled. Foreign keys of the table that reference the table itself are skipped.
      *
      * @param string $tableName The name of the referenced table.
      *
