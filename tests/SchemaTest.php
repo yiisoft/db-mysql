@@ -202,6 +202,56 @@ final class SchemaTest extends CommonSchemaTest
     }
 
     /**
+     * @link https://github.com/yiisoft/db-mysql/issues/380
+     */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testGetForeignKeysReferencingTable(bool $withSchema): void
+    {
+        $db = $this->createConnection();
+        $command = $db->createCommand();
+        $schema = $db->getSchema();
+
+        $command->setSql('DROP TABLE IF EXISTS `fk_referencing_b`, `fk_referencing_a`, `fk_referenced`')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `fk_referenced` (
+                `id` INT NOT NULL PRIMARY KEY,
+                `parent_id` INT,
+                CONSTRAINT `fk_referenced_self` FOREIGN KEY (`parent_id`) REFERENCES `fk_referenced` (`id`)
+            )
+            SQL,
+        )->execute();
+
+        foreach (['a', 'b'] as $suffix) {
+            $command->setSql(
+                <<<SQL
+                CREATE TABLE `fk_referencing_$suffix` (
+                    `id` INT NOT NULL PRIMARY KEY,
+                    `referenced_id` INT,
+                    CONSTRAINT `fk_referencing_$suffix` FOREIGN KEY (`referenced_id`) REFERENCES `fk_referenced` (`id`)
+                )
+                SQL,
+            )->execute();
+        }
+
+        $tableName = $withSchema ? TestConnection::databaseName() . '.fk_referenced' : '{{fk_referenced}}';
+
+        $this->assertInstanceOf(Schema::class, $schema);
+        $this->assertSame(
+            [
+                ['schemaName' => '', 'tableName' => 'fk_referencing_a', 'name' => 'fk_referencing_a'],
+                ['schemaName' => '', 'tableName' => 'fk_referencing_b', 'name' => 'fk_referencing_b'],
+            ],
+            $schema->getForeignKeysReferencingTable($tableName),
+        );
+        $this->assertSame([], $schema->getForeignKeysReferencingTable('fk_referencing_a'));
+
+        $command->setSql('DROP TABLE `fk_referencing_b`, `fk_referencing_a`, `fk_referenced`')->execute();
+        $db->close();
+    }
+
+    /**
      * @link https://github.com/yiisoft/db-mysql/issues/458
      */
     #[TestWith([false])]

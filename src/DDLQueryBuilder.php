@@ -9,6 +9,7 @@ use Yiisoft\Db\Exception\Exception;
 use Yiisoft\Db\Exception\NotSupportedException;
 use Yiisoft\Db\QueryBuilder\AbstractDDLQueryBuilder;
 
+use function implode;
 use function preg_match;
 use function preg_quote;
 use function preg_replace;
@@ -158,14 +159,37 @@ final class DDLQueryBuilder extends AbstractDDLQueryBuilder
     }
 
     /**
-     * @throws NotSupportedException MySQL doesn't support cascade drop table.
+     * MySQL and MariaDB have no `DROP TABLE ... CASCADE`, so with `$cascade` the foreign keys of other tables that
+     * reference the table are dropped first, in the same SQL as the `DROP TABLE` statement. The statements are
+     * separated with `;`.
      */
     public function dropTable(string $table, bool $ifExists = false, bool $cascade = false): string
     {
-        if ($cascade) {
-            throw new NotSupportedException('MySQL doesn\'t support cascade drop table.');
+        $sql = parent::dropTable($table, $ifExists, false);
+
+        if (!$cascade) {
+            return $sql;
         }
-        return parent::dropTable($table, $ifExists, false);
+
+        /** @var Schema $schema */
+        $schema = $this->schema;
+        $statements = [];
+
+        foreach ($schema->getForeignKeysReferencingTable($table) as $foreignKey) {
+            $referencingTable = $this->quoter->quoteSimpleTableName($foreignKey['tableName']);
+
+            if ($foreignKey['schemaName'] !== '') {
+                $referencingTable = $this->quoter->quoteSimpleTableName($foreignKey['schemaName'])
+                    . '.' . $referencingTable;
+            }
+
+            $statements[] = 'ALTER TABLE ' . $referencingTable
+                . ' DROP FOREIGN KEY ' . $this->quoter->quoteSimpleColumnName($foreignKey['name']);
+        }
+
+        $statements[] = $sql;
+
+        return implode(';', $statements);
     }
 
     /**

@@ -81,18 +81,6 @@ final class CommandTest extends CommonCommandTest
         parent::testDropDefaultValue();
     }
 
-    public function testDropTableCascade(): void
-    {
-        $db = $this->getSharedConnection();
-        $command = $db->createCommand();
-
-        $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage('MySQL doesn\'t support cascade drop table.');
-        $command->dropTable('{{table}}', cascade: true);
-
-        $db->close();
-    }
-
     #[DataProviderExternal(CommandProvider::class, 'rawSql')]
     public function testGetRawSql(string $sql, array $params, string $expectedRawSql): void
     {

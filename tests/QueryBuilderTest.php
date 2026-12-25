@@ -31,6 +31,7 @@ use Yiisoft\Db\Tests\Common\CommonQueryBuilderTest;
 use Yiisoft\Db\Tests\Support\Assert;
 
 use function str_contains;
+use function str_replace;
 use function version_compare;
 
 /**
@@ -792,19 +793,50 @@ final class QueryBuilderTest extends CommonQueryBuilderTest
     public function testDropTable(string $expected, ?bool $ifExists, ?bool $cascade): void
     {
         if ($cascade) {
-            $qb = $this->getSharedConnection()->getQueryBuilder();
+            $this->loadFixture();
 
-            $this->expectException(NotSupportedException::class);
-            $this->expectExceptionMessage('MySQL doesn\'t support cascade drop table.');
-
-            $ifExists === null
-                ? $qb->dropTable('customer', cascade: true)
-                : $qb->dropTable('customer', ifExists: $ifExists, cascade: true);
-
-            return;
+            $expected = 'ALTER TABLE [[order]] DROP FOREIGN KEY [[FK_order_customer_id]];'
+                . str_replace(' CASCADE', '', $expected);
         }
 
         parent::testDropTable($expected, $ifExists, $cascade);
+    }
+
+    public function testDropTableCascadeWithForeignKeyFromAnotherSchema(): void
+    {
+        $db = $this->createConnection();
+        $command = $db->createCommand();
+        $otherSchema = 'yii_drop_table_cascade';
+        $schema = TestConnection::databaseName();
+
+        $command->setSql("DROP DATABASE IF EXISTS `$otherSchema`")->execute();
+        $command->setSql('DROP TABLE IF EXISTS `drop_cascade_referenced`')->execute();
+        $command->setSql("CREATE DATABASE `$otherSchema`")->execute();
+        $command->setSql('CREATE TABLE `drop_cascade_referenced` (`id` INT NOT NULL PRIMARY KEY)')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `$otherSchema`.`referencing` (
+                `referenced_id` INT,
+                CONSTRAINT `fk_referencing` FOREIGN KEY (`referenced_id`) REFERENCES `$schema`.`drop_cascade_referenced` (`id`)
+            )
+            SQL,
+        )->execute();
+
+        $sql = $db->getQueryBuilder()->dropTable('drop_cascade_referenced', cascade: true);
+
+        $this->assertSame(
+            "ALTER TABLE `$otherSchema`.`referencing` DROP FOREIGN KEY `fk_referencing`;"
+            . 'DROP TABLE `drop_cascade_referenced`',
+            $sql,
+        );
+
+        $command->setSql($sql)->execute();
+
+        $this->assertNull($db->getSchema()->getTableSchema('drop_cascade_referenced', true));
+        $this->assertSame([], $db->getSchema()->getTableForeignKeys("$otherSchema.referencing", true));
+
+        $command->setSql("DROP DATABASE `$otherSchema`")->execute();
+        $db->close();
     }
 
     #[DataProviderExternal(QueryBuilderProvider::class, 'prepareValue')]
