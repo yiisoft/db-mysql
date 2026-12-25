@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Yiisoft\Db\Mysql\Builder;
 
-use Yiisoft\Db\Exception\Exception;
-use InvalidArgumentException;
-use Yiisoft\Db\Exception\InvalidConfigException;
-use Yiisoft\Db\Exception\NotSupportedException;
 use Yiisoft\Db\Expression\ExpressionBuilderInterface;
 use Yiisoft\Db\Expression\ExpressionInterface;
 use Yiisoft\Db\Expression\Value\JsonValue;
@@ -25,16 +21,6 @@ final class JsonOverlapsBuilder implements ExpressionBuilderInterface
         private readonly QueryBuilderInterface $queryBuilder,
     ) {}
 
-    /**
-     * Build SQL for {@see JsonOverlaps}.
-     *
-     * @param JsonOverlaps $expression The {@see JsonOverlaps} to be built.
-     *
-     * @throws Exception
-     * @throws InvalidArgumentException
-     * @throws InvalidConfigException
-     * @throws NotSupportedException
-     */
     public function build(ExpressionInterface $expression, array &$params = []): string
     {
         $column = $expression->column instanceof ExpressionInterface

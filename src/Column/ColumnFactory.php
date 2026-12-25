@@ -20,8 +20,7 @@ final class ColumnFactory extends AbstractColumnFactory
     /**
      * Mapping from physical column types (keys) to abstract column types (values).
      *
-     * @var string[]
-     * @psalm-var array<string, ColumnType::*>
+     * @var array<string, ColumnType::*>
      */
     protected const TYPE_MAP = [
         'bit' => ColumnType::BIT,

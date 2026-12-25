@@ -21,14 +21,6 @@ use Yiisoft\Db\Expression\Function\Shortest;
  */
 final class ShortestBuilder extends MultiOperandFunctionBuilder
 {
-    /**
-     * Builds a SQL expression to represent the function which returns the shortest string.
-     *
-     * @param Shortest $expression The expression to build.
-     * @param array $params The parameters to bind.
-     *
-     * @return string The SQL expression.
-     */
     protected function buildFromExpression(MultiOperandFunction $expression, array &$params): string
     {
         $selects = [];

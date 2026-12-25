@@ -7,7 +7,7 @@ namespace Yiisoft\Db\Mysql\Column;
 /**
  * Parses column definition string. For example, `string(255)` or `int unsigned`.
  *
- * @psalm-type ExtraInfo = array{
+ * @phpstan-type ExtraInfo = array{
  *     characterSet?: string,
  *     check?: string,
  *     collate?: string,
@@ -22,8 +22,7 @@ namespace Yiisoft\Db\Mysql\Column;
 final class ColumnDefinitionParser extends \Yiisoft\Db\Syntax\ColumnDefinitionParser
 {
     /**
-     * @psalm-return ExtraInfo
-     * @psalm-suppress ImplementedReturnTypeMismatch, InvalidReturnType, InvalidReturnStatement
+     * @return ExtraInfo
      */
     protected function extraInfo(string $extra): array
     {
@@ -35,7 +34,7 @@ final class ColumnDefinitionParser extends \Yiisoft\Db\Syntax\ColumnDefinitionPa
 
         $extra = $this->parseStringValue($info['extra'], '/\s*\b(?:CHARACTER SET|CHARSET)\s+(\S+)/i', 'characterSet', $info);
 
-        /** @psalm-var ExtraInfo $info */
+        /** @var ExtraInfo $info */
         if (!empty($extra)) {
             $info['extra'] = $extra;
         } else {

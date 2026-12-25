@@ -21,14 +21,6 @@ use Yiisoft\Db\Expression\Function\MultiOperandFunction;
  */
 final class LongestBuilder extends MultiOperandFunctionBuilder
 {
-    /**
-     * Builds a SQL expression to represent the function which returns the longest string.
-     *
-     * @param Longest $expression The expression to build.
-     * @param array $params The parameters to bind.
-     *
-     * @return string The SQL expression.
-     */
     protected function buildFromExpression(MultiOperandFunction $expression, array &$params): string
     {
         $selects = [];
