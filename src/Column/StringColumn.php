@@ -25,8 +25,6 @@ final class StringColumn extends \Yiisoft\Db\Schema\Column\StringColumn
 
     /**
      * Returns the character set of the column.
-     *
-     * @psalm-mutation-free
      */
     public function getCharacterSet(): ?string
     {

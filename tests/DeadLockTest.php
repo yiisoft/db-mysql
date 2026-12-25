@@ -371,7 +371,6 @@ final class DeadLockTest extends IntegrationTestCase
      */
     private function deleteLog(): void
     {
-        /** @psalm-suppress RedundantCondition */
         if (is_file($this->logFile)) {
             unlink($this->logFile);
         }
