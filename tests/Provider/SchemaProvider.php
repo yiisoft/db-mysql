@@ -278,7 +278,7 @@ final class SchemaProvider extends \Yiisoft\Db\Tests\Provider\SchemaProvider
         } elseif (version_compare($serverVersion, '8.0.16', '<')) {
             $constraints['1: check'][2] = [];
         } else {
-            $constraints['1: check'][2] = [new Check('', ['C_check'], "(`C_check` <> _utf8mb4\\'\\')")];
+            $constraints['1: check'][2] = [new Check('', ['C_check'], "(`C_check` <> _utf8mb4'')")];
         }
 
         Assert::setPropertyValue($constraints['2: primary key'][2], 'name', 'PRIMARY');

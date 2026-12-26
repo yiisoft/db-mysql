@@ -23,16 +23,19 @@ use function array_change_key_case;
 use function array_column;
 use function array_map;
 use function array_values;
+use function chr;
 use function in_array;
 use function is_string;
+use function ord;
+use function preg_match;
 use function preg_match_all;
-use function preg_replace;
+use function preg_replace_callback;
 use function str_contains;
 use function str_ireplace;
 use function str_replace;
 use function str_starts_with;
-use function stripslashes;
 use function strtolower;
+use function strtr;
 use function substr;
 use function substr_compare;
 use function trim;
@@ -359,83 +362,74 @@ final class Schema extends AbstractPdoSchema
         }
 
         /**
-         * In MariaDB the name of a `CHECK` constraint is unique within a table, in MySQL within a schema, where
-         * `information_schema.CHECK_CONSTRAINTS` has no `TABLE_NAME` column.
+         * In MariaDB the name of a `CHECK` constraint is unique within a table and
+         * `information_schema.CHECK_CONSTRAINTS` has a `TABLE_NAME` column. In MySQL the name is unique within a schema
+         * and the table is found through `information_schema.TABLE_CONSTRAINTS`.
          */
-        $tableCondition = $isMariaDb ? 'AND `cc`.`TABLE_NAME` = `tc`.`TABLE_NAME`' : '';
-
-        /**
-         * There is no table that lists the columns of a `CHECK` constraint, so they are found by their quoted names
-         * in the expression. The names found inside string literals are removed afterwards.
-         */
-        $sql = <<<SQL
-        SELECT
-            `tc`.`CONSTRAINT_NAME` AS `name`,
-            `cc`.`CHECK_CLAUSE` AS `expression`,
-            `c`.`COLUMN_NAME` AS `column_name`
-        FROM `information_schema`.`TABLE_CONSTRAINTS` AS `tc`
-        JOIN `information_schema`.`CHECK_CONSTRAINTS` AS `cc` ON
-            `cc`.`CONSTRAINT_SCHEMA` = `tc`.`CONSTRAINT_SCHEMA` AND
-            `cc`.`CONSTRAINT_NAME` = `tc`.`CONSTRAINT_NAME`
-            $tableCondition
-        LEFT JOIN `information_schema`.`COLUMNS` AS `c` ON
-            `c`.`TABLE_SCHEMA` = `tc`.`TABLE_SCHEMA` AND
-            `c`.`TABLE_NAME` = `tc`.`TABLE_NAME` AND
-            LOCATE(CONCAT('`', REPLACE(`c`.`COLUMN_NAME`, '`', '``'), '`'), `cc`.`CHECK_CLAUSE`) > 0
-        WHERE
-            `tc`.`TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
-            `tc`.`TABLE_NAME` = :tableName AND
-            `tc`.`CONSTRAINT_TYPE` = 'CHECK'
-        ORDER BY `name` ASC, `c`.`ORDINAL_POSITION` ASC
-        SQL;
+        $sql = $isMariaDb
+            ? <<<SQL
+            SELECT
+                `cc`.`CONSTRAINT_NAME` AS `name`,
+                `cc`.`CHECK_CLAUSE` AS `expression`
+            FROM `information_schema`.`CHECK_CONSTRAINTS` AS `cc`
+            WHERE
+                `cc`.`CONSTRAINT_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+                `cc`.`TABLE_NAME` = :tableName
+            ORDER BY `name` ASC
+            SQL
+            : <<<SQL
+            SELECT
+                `tc`.`CONSTRAINT_NAME` AS `name`,
+                `cc`.`CHECK_CLAUSE` AS `expression`
+            FROM `information_schema`.`TABLE_CONSTRAINTS` AS `tc`
+            JOIN `information_schema`.`CHECK_CONSTRAINTS` AS `cc` ON
+                `cc`.`CONSTRAINT_SCHEMA` = `tc`.`CONSTRAINT_SCHEMA` AND
+                `cc`.`CONSTRAINT_NAME` = `tc`.`CONSTRAINT_NAME`
+            WHERE
+                `tc`.`TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+                `tc`.`TABLE_NAME` = :tableName AND
+                `tc`.`CONSTRAINT_TYPE` = 'CHECK'
+            ORDER BY `name` ASC
+            SQL;
 
         $nameParts = $this->db->getQuoter()->getTableNameParts($tableName);
-        $checks = $this->db->createCommand($sql, [
+        $params = [
             ':schemaName' => $nameParts['schemaName'] ?? null,
             ':tableName' => $nameParts['name'],
-        ])->queryAll();
+        ];
 
-        /** @psalm-var list<array<string,mixed>> $checks */
+        $checks = $this->db->createCommand($sql, $params)->queryAll();
+
+        if ($checks === []) {
+            return [];
+        }
+
+        $sql = <<<SQL
+        SELECT `c`.`COLUMN_NAME`
+        FROM `information_schema`.`COLUMNS` AS `c`
+        WHERE
+            `c`.`TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+            `c`.`TABLE_NAME` = :tableName
+        ORDER BY `c`.`ORDINAL_POSITION` ASC
+        SQL;
+
+        /** @var list<string> $tableColumnNames */
+        $tableColumnNames = $this->db->createCommand($sql, $params)->queryColumn();
+
+        /** @var list<array{name: string, expression: string}> $checks */
         $checks = array_map(array_change_key_case(...), $checks);
-        $checks = DbArrayHelper::arrange($checks, ['name']);
         $result = [];
 
-        /**
-         * @var int|string $name
-         * @var list<array{name: string, expression: string, column_name: string|null}> $check
-         */
-        foreach ($checks as $name => $check) {
-            $expression = $check[0]['expression'];
+        foreach ($checks as $check) {
+            $expression = $isMariaDb
+                ? $check['expression']
+                : $this->decodeCheckClause($check['expression']);
 
-            /**
-             * MySQL stores the expression escaped, MariaDB as is. A string literal is always in single quotes.
-             *
-             * @var string $withoutStrings
-             */
-            $withoutStrings = preg_replace(
-                "/'(?:[^'\\\\]|\\\\.)*'/s",
-                '',
-                $isMariaDb ? $expression : stripslashes($expression),
+            $result[$check['name']] = new Check(
+                $check['name'],
+                $this->findCheckColumnNames($expression, $tableColumnNames),
+                $expression,
             );
-
-            $columnNames = [];
-
-            foreach ($check as $row) {
-                $columnName = $row['column_name'];
-
-                if (
-                    $columnName !== null
-                    && str_contains($withoutStrings, '`' . str_replace('`', '``', $columnName) . '`')
-                ) {
-                    $columnNames[] = $columnName;
-                }
-            }
-
-            /**
-             * A name that consists of digits is an integer key.
-             */
-            $name = (string) $name;
-            $result[$name] = new Check($name, $columnNames, $expression);
         }
 
         return $result;
@@ -613,6 +607,80 @@ final class Schema extends AbstractPdoSchema
         }
 
         return $column;
+    }
+
+    /**
+     * Returns the expression of a `CHECK` constraint as MySQL shows it in `SHOW CREATE TABLE`.
+     *
+     * `information_schema.CHECK_CONSTRAINTS.CHECK_CLAUSE` of MySQL holds the expression with `\` and `'` escaped by
+     * a backslash, and with every byte of a non-ASCII character converted to a character of its own.
+     */
+    private function decodeCheckClause(string $clause): string
+    {
+        $clause = strtr($clause, [
+            '\\\\' => '\\',
+            "\\'" => "'",
+            '\\"' => '"',
+            '\\0' => "\0",
+            '\\n' => "\n",
+            '\\r' => "\r",
+            '\\Z' => "\x1A",
+        ]);
+
+        /**
+         * Only the characters U+0080 to U+00FF may be the bytes of other characters.
+         */
+        if (preg_match('/[\xC4-\xFF]/', $clause) === 1) {
+            return $clause;
+        }
+
+        $decoded = preg_replace_callback(
+            '/[\xC2\xC3][\x80-\xBF]/',
+            static fn(array $match): string => chr(ord($match[0][1]) + ($match[0][0] === "\xC3" ? 0x40 : 0)),
+            $clause,
+        );
+
+        return $decoded !== null && preg_match('//u', $decoded) === 1 ? $decoded : $clause;
+    }
+
+    /**
+     * Returns the columns of the table that are referenced in the expression of a `CHECK` constraint.
+     *
+     * There is no table that lists the columns of a `CHECK` constraint. In the expression a string is always in single
+     * quotes and a column name in backticks, or in double quotes when MariaDB runs with the `ANSI_QUOTES` SQL mode.
+     *
+     * @param string[] $tableColumnNames
+     *
+     * @return list<string>
+     */
+    private function findCheckColumnNames(string $expression, array $tableColumnNames): array
+    {
+        preg_match_all(
+            '/\'(?:[^\'\\\\]|\\\\.|\'\')*\'|`((?:[^`]|``)+)`|"((?:[^"]|"")+)"/s',
+            $expression,
+            $matches,
+            PREG_SET_ORDER,
+        );
+
+        $identifiers = [];
+
+        foreach ($matches as $match) {
+            if (isset($match[2])) {
+                $identifiers[strtolower(str_replace('""', '"', $match[2]))] = true;
+            } elseif (isset($match[1])) {
+                $identifiers[strtolower(str_replace('``', '`', $match[1]))] = true;
+            }
+        }
+
+        $result = [];
+
+        foreach ($tableColumnNames as $columnName) {
+            if (isset($identifiers[strtolower($columnName)])) {
+                $result[] = $columnName;
+            }
+        }
+
+        return $result;
     }
 
     /**
