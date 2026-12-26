@@ -219,7 +219,9 @@ final class Command extends AbstractPdoCommand
         $existed = $this->baseTableExists($table);
         $foreignKeyChecks = (int) $this->db->createCommand('SELECT @@FOREIGN_KEY_CHECKS')->queryScalar();
 
-        $this->setForeignKeyChecks(0);
+        if ($foreignKeyChecks !== 0) {
+            $this->setForeignKeyChecks(0);
+        }
 
         try {
             /**
@@ -236,7 +238,9 @@ final class Command extends AbstractPdoCommand
             }
         } catch (Throwable $e) {
             try {
-                $this->setForeignKeyChecks($foreignKeyChecks);
+                if ($foreignKeyChecks !== 0) {
+                    $this->setForeignKeyChecks($foreignKeyChecks);
+                }
             } catch (Throwable) {
                 // The original exception is the one to report.
             }
@@ -244,7 +248,9 @@ final class Command extends AbstractPdoCommand
             throw $e;
         }
 
-        $this->setForeignKeyChecks($foreignKeyChecks);
+        if ($foreignKeyChecks !== 0) {
+            $this->setForeignKeyChecks($foreignKeyChecks);
+        }
 
         return $result;
     }
