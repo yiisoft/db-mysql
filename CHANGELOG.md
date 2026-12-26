@@ -2,7 +2,8 @@
 
 ## 2.1.1 under development
 
-- no changes in this release.
+- New #380: Support `$cascade` in `Command::dropTable()` by dropping the foreign keys that reference the table after
+  the table (@KalimeroMK)
 
 ## 2.1.0 December 26, 2026
 

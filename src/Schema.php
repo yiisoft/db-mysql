@@ -69,6 +69,42 @@ use const PREG_SET_ORDER;
  */
 final class Schema extends AbstractPdoSchema
 {
+    /**
+     * Returns the foreign keys of other tables that reference the table, including a table that was dropped with
+     * `FOREIGN_KEY_CHECKS` disabled. Foreign keys of the table that reference the table itself are skipped.
+     * `schemaName` is an empty string for tables of the current database.
+     *
+     * @internal
+     *
+     * @param string $tableName The name of the referenced table.
+     *
+     * @return list<array{schemaName: string, tableName: string, name: string}>
+     */
+    public function getForeignKeysReferencingTable(string $tableName): array
+    {
+        $sql = <<<SQL
+        SELECT
+            CASE WHEN `CONSTRAINT_SCHEMA` = DATABASE() THEN '' ELSE `CONSTRAINT_SCHEMA` END AS `schemaName`,
+            `TABLE_NAME` AS `tableName`,
+            `CONSTRAINT_NAME` AS `name`
+        FROM `information_schema`.`REFERENTIAL_CONSTRAINTS`
+        WHERE
+            `UNIQUE_CONSTRAINT_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+            `REFERENCED_TABLE_NAME` = :tableName AND
+            NOT (`CONSTRAINT_SCHEMA` = `UNIQUE_CONSTRAINT_SCHEMA` AND `TABLE_NAME` = `REFERENCED_TABLE_NAME`)
+        ORDER BY `schemaName` ASC, `tableName` ASC, `name` ASC
+        SQL;
+
+        $quoter = $this->db->getQuoter();
+        $nameParts = $quoter->getTableNameParts($quoter->getRawTableName($tableName));
+
+        /** @var list<array{schemaName: string, tableName: string, name: string}> */
+        return $this->db->createCommand($sql, [
+            ':schemaName' => $nameParts['schemaName'] ?? null,
+            ':tableName' => $nameParts['name'],
+        ])->queryAll();
+    }
+
     protected function findConstraints(TableSchemaInterface $table): void
     {
         $tableName = $this->resolveFullName($table->getName(), $table->getSchemaName());
