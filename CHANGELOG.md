@@ -1,18 +1,24 @@
 # MySQL/MariaDB driver for Yii Database Change Log
 
-## 2.0.1 under development
+## 2.1.1 under development
 
+- New #380: Support `$cascade` in `Command::dropTable()` by dropping the foreign keys that reference the table after
+  the table (@KalimeroMK)
+
+## 2.1.0 December 26, 2026
+
+- New #482: Add MySQL/MariaDB implementation of `UuidValue` expression (@KalimeroMK)
+- Chg #494: Replace Psalm with PHPStan (@vjik)
 - Enh #459: Explicitly import constants in "use" section (@mspirkov)
 - Enh #460: Remove unnecessary files from Composer package (@mspirkov)
 - Enh #461: Add `ext-pdo_mysql` to `require` section of `composer.json` (@Tigrov)
 - Enh #462: Remove `ext-ctype` from `require` section of `composer.json` (@Tigrov)
-- Bug #463: Fix SQL injection in `Schema::findViewNames()` (@darkspock, @vjik)
+- Enh #495: Add PHP 8.6 support (@vjik)
 - Bug #458: Fix "SQLSTATE[HY093]: Invalid parameter number" in `Schema::loadTableForeignKeys()` when
   `PDO::ATTR_EMULATE_PREPARES` is disabled (@KalimeroMK)
 - New #482: Add MySQL/MariaDB implementation of `UuidValue` expression (@KalimeroMK)
-- New #380: Support `$cascade` in `Command::dropTable()` by dropping the foreign keys that reference the table after
-  the table (@KalimeroMK)
 - Chg #494: Replace Psalm with PHPStan (@vjik)
+- Bug #463: Fix SQL injection in `Schema::findViewNames()` (@darkspock, @vjik)
 
 ## 2.0.0 December 05, 2025
 

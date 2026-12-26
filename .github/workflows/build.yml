@@ -32,16 +32,19 @@ jobs:
     strategy:
       matrix:
         php:
-          - 8.5
+          - 8.6
 
         mysql:
           - mysql:5.7
           - mysql:9
 
         include:
-          - php: 8.5
+          - php: 8.6
             mysql: mysql:5.7
             mysql_image: mysql:5.7@sha256:4bc6bc963e6d8443453676cae56536f4b8156d78bae03c0145cbe47c2aad73bb
+          - php: 8.6
+            mysql: mysql:9
+            mysql_image: mysql:9@sha256:ad88e1c86cbf12ef52d0a0360cd4b774d22956c5ee9c565645fb019d7aacb6c3
           - php: 8.5
             mysql: mysql:9
             mysql_image: mysql:9@sha256:ad88e1c86cbf12ef52d0a0360cd4b774d22956c5ee9c565645fb019d7aacb6c3

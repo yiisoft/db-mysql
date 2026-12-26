@@ -35,7 +35,7 @@ jobs:
           - ubuntu-latest
 
         php:
-          - 8.5
+          - 8.6
 
         mysql:
           - mysql:9
