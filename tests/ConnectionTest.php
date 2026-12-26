@@ -181,4 +181,11 @@ final class ConnectionTest extends CommonConnectionTest
 
         $db->close();
     }
+
+    public function testTestConnectionIsMariadb(): void
+    {
+        $version = (string) TestConnection::getShared()->createCommand('SELECT VERSION()')->queryScalar();
+
+        $this->assertSame(str_contains($version, 'MariaDB'), TestConnection::isMariadb());
+    }
 }
