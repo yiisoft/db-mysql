@@ -16,8 +16,6 @@
 - Enh #495: Add PHP 8.6 support (@vjik)
 - Bug #458: Fix "SQLSTATE[HY093]: Invalid parameter number" in `Schema::loadTableForeignKeys()` when
   `PDO::ATTR_EMULATE_PREPARES` is disabled (@KalimeroMK)
-- New #482: Add MySQL/MariaDB implementation of `UuidValue` expression (@KalimeroMK)
-- Chg #494: Replace Psalm with PHPStan (@vjik)
 - Bug #463: Fix SQL injection in `Schema::findViewNames()` (@darkspock, @vjik)
 
 ## 2.0.0 December 05, 2025
