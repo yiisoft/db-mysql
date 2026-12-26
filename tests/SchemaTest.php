@@ -24,6 +24,7 @@ use Yiisoft\Db\Schema\Column\ColumnInterface;
 use Yiisoft\Db\Tests\Common\CommonSchemaTest;
 use Yiisoft\Db\Tests\Support\TestHelper;
 
+use function array_keys;
 use function version_compare;
 
 /**
@@ -160,16 +161,6 @@ final class SchemaTest extends CommonSchemaTest
         $db->close();
     }
 
-    public function testGetSchemaChecks(): void
-    {
-        $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage(
-            'Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL.',
-        );
-
-        parent::testGetSchemaChecks();
-    }
-
     public function testGetSchemaDefaultValues(): void
     {
         $this->expectException(NotSupportedException::class);
@@ -191,14 +182,53 @@ final class SchemaTest extends CommonSchemaTest
         $db->close();
     }
 
-    public function testGetTableChecks(): void
+    public function testGetTableChecksWithSeveralColumns(): void
     {
-        $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage(
-            'Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL.',
-        );
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
+        $serverVersion = TestConnection::getServerVersion();
+        $isMariaDb = TestConnection::isMariadb();
 
-        parent::testGetTableChecks();
+        /**
+         * In MariaDB the name of a `CHECK` constraint is unique within a table, in MySQL within a schema.
+         */
+        $otherCheckName = $isMariaDb ? 'ck_several' : 'ck_several_other';
+
+        $command->setSql('DROP TABLE IF EXISTS `check_several`, `check_several_other`')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `check_several` (
+                `a` INT,
+                `b` INT,
+                `c` INT,
+                CONSTRAINT `ck_several` CHECK (`c` > `a`),
+                CONSTRAINT `ck_single` CHECK (`b` > 0)
+            )
+            SQL,
+        )->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `check_several_other` (
+                `b` INT,
+                CONSTRAINT `$otherCheckName` CHECK (`b` < 0)
+            )
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_several', true);
+
+        $command->setSql('DROP TABLE `check_several`, `check_several_other`')->execute();
+
+        if (!$isMariaDb && version_compare($serverVersion, '8.0.16', '<')) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['ck_several', 'ck_single'], array_keys($checks));
+        $this->assertSame(['a', 'c'], $checks['ck_several']->columnNames);
+        $this->assertStringContainsString('`c` > `a`', $checks['ck_several']->expression);
+        $this->assertSame(['b'], $checks['ck_single']->columnNames);
+        $this->assertStringContainsString('`b` > 0', $checks['ck_single']->expression);
     }
 
     /**

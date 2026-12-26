@@ -4,6 +4,8 @@
 
 - New #380: Support `$cascade` in `Command::dropTable()` by dropping the foreign keys that reference the table after
   the table (@KalimeroMK)
+- New #356: Load `CHECK` constraints in `Schema::getTableChecks()` and `Schema::getSchemaChecks()`, they are read from
+  `information_schema.CHECK_CONSTRAINTS` (@KalimeroMK)
 
 ## 2.1.0 December 26, 2026
 

@@ -7,6 +7,7 @@ namespace Yiisoft\Db\Mysql;
 use Yiisoft\Db\Constant\ColumnInfoSource;
 use Yiisoft\Db\Constant\ColumnType;
 use Yiisoft\Db\Constant\ReferentialAction;
+use Yiisoft\Db\Constraint\Check;
 use Yiisoft\Db\Constraint\ForeignKey;
 use Yiisoft\Db\Constraint\Index;
 use Yiisoft\Db\Driver\Pdo\AbstractPdoSchema;
@@ -20,6 +21,7 @@ use Yiisoft\Db\Schema\TableSchemaInterface;
 
 use function array_change_key_case;
 use function array_column;
+use function array_filter;
 use function array_map;
 use function array_values;
 use function in_array;
@@ -32,6 +34,7 @@ use function strtolower;
 use function substr;
 use function substr_compare;
 use function trim;
+use function version_compare;
 
 use const PHP_INT_SIZE;
 use const PREG_SET_ORDER;
@@ -342,7 +345,72 @@ final class Schema extends AbstractPdoSchema
 
     protected function loadTableChecks(string $tableName): array
     {
-        throw new NotSupportedException(__METHOD__ . ' is not supported by MySQL.');
+        $serverVersion = $this->db->getServerInfo()->getVersion();
+        $isMariaDb = str_contains($serverVersion, 'MariaDB');
+
+        /**
+         * MySQL before 8.0.16 parses `CHECK` constraints and ignores them, and has no
+         * `information_schema.CHECK_CONSTRAINTS` table.
+         */
+        if (!$isMariaDb && version_compare($serverVersion, '8.0.16', '<')) {
+            return [];
+        }
+
+        /**
+         * In MariaDB the name of a `CHECK` constraint is unique within a table, in MySQL within a schema, where
+         * `information_schema.CHECK_CONSTRAINTS` has no `TABLE_NAME` column.
+         */
+        $tableCondition = $isMariaDb ? 'AND `cc`.`TABLE_NAME` = `tc`.`TABLE_NAME`' : '';
+
+        /**
+         * There is no table that lists the columns of a `CHECK` constraint, so they are found by their quoted names
+         * in the expression.
+         */
+        $sql = <<<SQL
+        SELECT
+            `tc`.`CONSTRAINT_NAME` AS `name`,
+            `cc`.`CHECK_CLAUSE` AS `expression`,
+            `c`.`COLUMN_NAME` AS `column_name`
+        FROM `information_schema`.`TABLE_CONSTRAINTS` AS `tc`
+        JOIN `information_schema`.`CHECK_CONSTRAINTS` AS `cc` ON
+            `cc`.`CONSTRAINT_SCHEMA` = `tc`.`CONSTRAINT_SCHEMA` AND
+            `cc`.`CONSTRAINT_NAME` = `tc`.`CONSTRAINT_NAME`
+            $tableCondition
+        LEFT JOIN `information_schema`.`COLUMNS` AS `c` ON
+            `c`.`TABLE_SCHEMA` = `tc`.`TABLE_SCHEMA` AND
+            `c`.`TABLE_NAME` = `tc`.`TABLE_NAME` AND
+            LOCATE(CONCAT('`', REPLACE(`c`.`COLUMN_NAME`, '`', '``'), '`'), `cc`.`CHECK_CLAUSE`) > 0
+        WHERE
+            `tc`.`TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+            `tc`.`TABLE_NAME` = :tableName AND
+            `tc`.`CONSTRAINT_TYPE` = 'CHECK'
+        ORDER BY `name` ASC, `c`.`ORDINAL_POSITION` ASC
+        SQL;
+
+        $nameParts = $this->db->getQuoter()->getTableNameParts($tableName);
+        $checks = $this->db->createCommand($sql, [
+            ':schemaName' => $nameParts['schemaName'] ?? null,
+            ':tableName' => $nameParts['name'],
+        ])->queryAll();
+
+        /** @psalm-var list<array<string,mixed>> $checks */
+        $checks = array_map(array_change_key_case(...), $checks);
+        $checks = DbArrayHelper::arrange($checks, ['name']);
+        $result = [];
+
+        /**
+         * @var string $name
+         * @var list<array{name: string, expression: string, column_name: string|null}> $check
+         */
+        foreach ($checks as $name => $check) {
+            $result[$name] = new Check(
+                $name,
+                array_values(array_filter(array_column($check, 'column_name'), is_string(...))),
+                $check[0]['expression'],
+            );
+        }
+
+        return $result;
     }
 
     protected function loadTableForeignKeys(string $tableName): array
