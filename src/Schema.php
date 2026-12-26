@@ -72,12 +72,13 @@ final class Schema extends AbstractPdoSchema
     /**
      * Returns the foreign keys of other tables that reference the table, including a table that was dropped with
      * `FOREIGN_KEY_CHECKS` disabled. Foreign keys of the table that reference the table itself are skipped.
+     * `schemaName` is an empty string for tables of the current database.
+     *
+     * @internal
      *
      * @param string $tableName The name of the referenced table.
      *
-     * @return array[] The foreign keys. `schemaName` is an empty string for tables of the current database.
-     *
-     * @psalm-return list<array{schemaName: string, tableName: string, name: string}>
+     * @return list<array{schemaName: string, tableName: string, name: string}>
      */
     public function getForeignKeysReferencingTable(string $tableName): array
     {
@@ -97,7 +98,7 @@ final class Schema extends AbstractPdoSchema
         $quoter = $this->db->getQuoter();
         $nameParts = $quoter->getTableNameParts($quoter->getRawTableName($tableName));
 
-        /** @psalm-var list<array{schemaName: string, tableName: string, name: string}> */
+        /** @var list<array{schemaName: string, tableName: string, name: string}> */
         return $this->db->createCommand($sql, [
             ':schemaName' => $nameParts['schemaName'] ?? null,
             ':tableName' => $nameParts['name'],

@@ -155,38 +155,7 @@ final class Command extends AbstractPdoCommand
             return $this->queryWithReconnect($queryMode);
         }
 
-        $table = $this->cascadeDropTable;
-        $existed = $this->baseTableExists($table);
-        $foreignKeyChecks = (int) $this->db->createCommand('SELECT @@FOREIGN_KEY_CHECKS')->queryScalar();
-
-        $this->db->createCommand('SET FOREIGN_KEY_CHECKS = 0')->execute();
-
-        try {
-            /**
-             * No reconnect here: a new connection would have `FOREIGN_KEY_CHECKS` enabled again.
-             */
-            $result = parent::queryInternal($queryMode);
-
-            /**
-             * Foreign keys are left alone when no base table was dropped: the table did not exist, or a temporary
-             * table with the same name was dropped instead.
-             */
-            if ($existed && !$this->baseTableExists($table)) {
-                $this->dropForeignKeysReferencingTable($table);
-            }
-        } catch (Throwable $e) {
-            try {
-                $this->setForeignKeyChecks($foreignKeyChecks);
-            } catch (Throwable) {
-                // The original exception is the one to report.
-            }
-
-            throw $e;
-        }
-
-        $this->setForeignKeyChecks($foreignKeyChecks);
-
-        return $result;
+        return $this->queryCascadeDropTable($this->cascadeDropTable, $queryMode);
     }
 
     protected function reset(): void
@@ -243,6 +212,41 @@ final class Command extends AbstractPdoCommand
 
             $this->db->createCommand()->dropForeignKey($referencingTable, $foreignKey['name'])->execute();
         }
+    }
+
+    private function queryCascadeDropTable(string $table, int $queryMode): mixed
+    {
+        $existed = $this->baseTableExists($table);
+        $foreignKeyChecks = (int) $this->db->createCommand('SELECT @@FOREIGN_KEY_CHECKS')->queryScalar();
+
+        $this->setForeignKeyChecks(0);
+
+        try {
+            /**
+             * No reconnect here: a new connection would have `FOREIGN_KEY_CHECKS` enabled again.
+             */
+            $result = parent::queryInternal($queryMode);
+
+            /**
+             * Foreign keys are left alone when no base table was dropped: the table did not exist, or a temporary
+             * table with the same name was dropped instead.
+             */
+            if ($existed && !$this->baseTableExists($table)) {
+                $this->dropForeignKeysReferencingTable($table);
+            }
+        } catch (Throwable $e) {
+            try {
+                $this->setForeignKeyChecks($foreignKeyChecks);
+            } catch (Throwable) {
+                // The original exception is the one to report.
+            }
+
+            throw $e;
+        }
+
+        $this->setForeignKeyChecks($foreignKeyChecks);
+
+        return $result;
     }
 
     private function setForeignKeyChecks(int $value): void
