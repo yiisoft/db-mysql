@@ -7,6 +7,7 @@ namespace Yiisoft\Db\Mysql\Tests\Provider;
 use DateTimeImmutable;
 use DateTimeZone;
 use Yiisoft\Db\Constant\ColumnType;
+use Yiisoft\Db\Constraint\Check;
 use Yiisoft\Db\Expression\Expression;
 use Yiisoft\Db\Mysql\Column\DateTimeColumn;
 use Yiisoft\Db\Mysql\Column\StringColumn;
@@ -20,6 +21,8 @@ use Yiisoft\Db\Schema\Column\EnumColumn;
 use Yiisoft\Db\Schema\Column\IntegerColumn;
 use Yiisoft\Db\Schema\Column\JsonColumn;
 use Yiisoft\Db\Tests\Support\Assert;
+
+use function version_compare;
 
 final class SchemaProvider extends \Yiisoft\Db\Tests\Provider\SchemaProvider
 {
@@ -268,13 +271,19 @@ final class SchemaProvider extends \Yiisoft\Db\Tests\Provider\SchemaProvider
     {
         $constraints = parent::constraints();
 
-        $constraints['1: check'][2] = false;
+        $serverVersion = TestConnection::getServerVersion();
+
+        if (TestConnection::isMariadb()) {
+            $constraints['1: check'][2] = [new Check('', ['C_check'], "`C_check` <> ''")];
+        } elseif (version_compare($serverVersion, '8.0.16', '<')) {
+            $constraints['1: check'][2] = [];
+        } else {
+            $constraints['1: check'][2] = [new Check('', ['C_check'], "(`C_check` <> _utf8mb4'')")];
+        }
+
         Assert::setPropertyValue($constraints['2: primary key'][2], 'name', 'PRIMARY');
         Assert::setPropertyValue($constraints['2: unique'][2][0], 'name', 'PRIMARY');
         Assert::setPropertyValue($constraints['2: index'][2][0], 'name', 'PRIMARY');
-        $constraints['2: check'][2] = false;
-        $constraints['3: check'][2] = false;
-        $constraints['4: check'][2] = false;
 
         return $constraints;
     }

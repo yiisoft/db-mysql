@@ -24,6 +24,10 @@ use Yiisoft\Db\Schema\Column\ColumnInterface;
 use Yiisoft\Db\Tests\Common\CommonSchemaTest;
 use Yiisoft\Db\Tests\Support\TestHelper;
 
+use function array_keys;
+use function array_map;
+use function str_repeat;
+use function strval;
 use function version_compare;
 
 /**
@@ -160,16 +164,6 @@ final class SchemaTest extends CommonSchemaTest
         $db->close();
     }
 
-    public function testGetSchemaChecks(): void
-    {
-        $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage(
-            'Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL.',
-        );
-
-        parent::testGetSchemaChecks();
-    }
-
     public function testGetSchemaDefaultValues(): void
     {
         $this->expectException(NotSupportedException::class);
@@ -191,14 +185,194 @@ final class SchemaTest extends CommonSchemaTest
         $db->close();
     }
 
-    public function testGetTableChecks(): void
+    public function testGetTableChecksWithNumericNameAndColumnNameInString(): void
     {
-        $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage(
-            'Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL.',
-        );
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
 
-        parent::testGetTableChecks();
+        $command->setSql('DROP TABLE IF EXISTS `check_string`')->execute();
+        $command->setSql(
+            <<<'SQL'
+            CREATE TABLE `check_string` (
+                `a` INT,
+                `b` VARCHAR(50),
+                CONSTRAINT `123` CHECK (`b` <> 'it''s `a` \\ x'),
+                CONSTRAINT `ck_both` CHECK (`b` <> '`b`' AND `a` > 0)
+            )
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_string', true);
+
+        $command->setSql('DROP TABLE `check_string`')->execute();
+
+        if (!$this->hasCheckConstraints()) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['123', 'ck_both'], array_map(strval(...), array_keys($checks)));
+        $this->assertSame('123', $checks['123']->name);
+        $this->assertSame(['b'], $checks['123']->columnNames);
+        $this->assertStringContainsString("'it\\'s `a` \\\\ x'", $checks['123']->expression);
+        $this->assertSame(['a', 'b'], $checks['ck_both']->columnNames);
+    }
+
+    public function testGetTableChecksWithSeveralColumns(): void
+    {
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
+
+        /**
+         * In MariaDB the name of a `CHECK` constraint is unique within a table, in MySQL within a schema.
+         */
+        $otherCheckName = TestConnection::isMariadb() ? 'ck_several' : 'ck_several_other';
+
+        $command->setSql('DROP TABLE IF EXISTS `check_several`, `check_several_other`')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `check_several` (
+                `a` INT,
+                `b` INT,
+                `c` INT,
+                CONSTRAINT `ck_several` CHECK (`c` > `a`),
+                CONSTRAINT `ck_single` CHECK (`b` > 0)
+            )
+            SQL,
+        )->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `check_several_other` (
+                `b` INT,
+                CONSTRAINT `$otherCheckName` CHECK (`b` < 0)
+            )
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_several', true);
+        $otherChecks = $db->getSchema()->getTableChecks('check_several_other', true);
+
+        $command->setSql('DROP TABLE `check_several`, `check_several_other`')->execute();
+
+        if (!$this->hasCheckConstraints()) {
+            $this->assertSame([], $checks);
+            $this->assertSame([], $otherChecks);
+            return;
+        }
+
+        $this->assertSame(['ck_several', 'ck_single'], array_keys($checks));
+        $this->assertSame(['a', 'c'], $checks['ck_several']->columnNames);
+        $this->assertStringContainsString('`c` > `a`', $checks['ck_several']->expression);
+        $this->assertSame(['b'], $checks['ck_single']->columnNames);
+        $this->assertStringContainsString('`b` > 0', $checks['ck_single']->expression);
+
+        $this->assertSame([$otherCheckName], array_keys($otherChecks));
+        $this->assertSame(['b'], $otherChecks[$otherCheckName]->columnNames);
+        $this->assertStringContainsString('`b` < 0', $otherChecks[$otherCheckName]->expression);
+    }
+
+    public function testGetTableChecksWithUnusualColumnNames(): void
+    {
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
+
+        $command->setSql('DROP TABLE IF EXISTS `check_names`')->execute();
+        $command->setSql(
+            <<<'SQL'
+            CREATE TABLE `check_names` (
+                `a` INT,
+                `Col A` INT,
+                `Other` INT,
+                `q'c` INT,
+                `a``a` INT,
+                `back\slash` INT,
+                `naïve` INT,
+                CONSTRAINT `ck_backslash` CHECK (`back\slash` > 0),
+                CONSTRAINT `ck_backtick` CHECK (`a``a` > 1),
+                CONSTRAINT `ck_case` CHECK (`col a` > 1 AND OTHER < 5),
+                CONSTRAINT `ck_quote` CHECK (`q'c` > 0 AND `a` <> `q'c`),
+                CONSTRAINT `ck_unicode` CHECK (`naïve` > 0)
+            ) DEFAULT CHARSET = utf8mb4
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_names', true);
+
+        $command->setSql('DROP TABLE `check_names`')->execute();
+
+        if (!$this->hasCheckConstraints()) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['back\slash'], $checks['ck_backslash']->columnNames);
+        $this->assertSame(['a`a'], $checks['ck_backtick']->columnNames);
+        $this->assertSame(['Col A', 'Other'], $checks['ck_case']->columnNames);
+        $this->assertSame(['a', "q'c"], $checks['ck_quote']->columnNames);
+        $this->assertSame(['naïve'], $checks['ck_unicode']->columnNames);
+        $this->assertStringContainsString('`naïve`', $checks['ck_unicode']->expression);
+    }
+
+    public function testGetTableChecksWithLongStringAndBinaryString(): void
+    {
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
+        $longString = str_repeat('x', 20000);
+        $longUnicodeString = str_repeat('ж', 15000);
+
+        $command->setSql('DROP TABLE IF EXISTS `check_long`')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `check_long` (
+                `a` INT,
+                `b` TEXT,
+                `c` VARBINARY(9),
+                `Naïve` INT,
+                CONSTRAINT `ck_binary` CHECK (`c` <> _binary x'FF' AND `Naïve` > 0),
+                CONSTRAINT `ck_long` CHECK (`b` <> '$longString' AND `a` > 0),
+                CONSTRAINT `ck_long_unicode` CHECK (`b` <> '$longUnicodeString' AND `a` > 0)
+            ) DEFAULT CHARSET = utf8mb4
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_long', true);
+
+        $command->setSql('DROP TABLE `check_long`')->execute();
+
+        if (!$this->hasCheckConstraints()) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['c', 'Naïve'], $checks['ck_binary']->columnNames);
+        $this->assertStringContainsString('`Naïve`', $checks['ck_binary']->expression);
+        $this->assertSame(['a', 'b'], $checks['ck_long']->columnNames);
+        $this->assertSame(['a', 'b'], $checks['ck_long_unicode']->columnNames);
+        $this->assertStringContainsString($longUnicodeString, $checks['ck_long_unicode']->expression);
+    }
+
+    public function testGetTableChecksWithAnsiQuotes(): void
+    {
+        $db = $this->createConnection();
+        $command = $db->createCommand();
+
+        $command->setSql('DROP TABLE IF EXISTS `check_ansi`')->execute();
+        $command->setSql(
+            'CREATE TABLE `check_ansi` (`a` INT, `b"c` INT, CONSTRAINT `ck_ansi` CHECK (`b"c` > `a`))',
+        )->execute();
+        $command->setSql("SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES')")->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_ansi', true);
+
+        $command->setSql('DROP TABLE "check_ansi"')->execute();
+        $db->close();
+
+        if (!$this->hasCheckConstraints()) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['a', 'b"c'], $checks['ck_ansi']->columnNames);
     }
 
     /**
@@ -547,5 +721,13 @@ final class SchemaTest extends CommonSchemaTest
     public function testGetResultColumn(?ColumnInterface $expected, array $metadata): void
     {
         parent::testGetResultColumn($expected, $metadata);
+    }
+
+    /**
+     * MySQL before 8.0.16 parses `CHECK` constraints and ignores them.
+     */
+    private function hasCheckConstraints(): bool
+    {
+        return TestConnection::isMariadb() || version_compare(TestConnection::getServerVersion(), '8.0.16', '>=');
     }
 }

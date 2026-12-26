@@ -31,7 +31,7 @@ final class CommandTest extends CommonCommandTest
     public function testAddCheck(): void
     {
         $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage('Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL.');
+        $this->expectExceptionMessage('Yiisoft\Db\Mysql\DDLQueryBuilder::addCheck is not supported by MySQL.');
 
         parent::testAddCheck();
     }
@@ -75,7 +75,7 @@ final class CommandTest extends CommonCommandTest
     public function testDropCheck(): void
     {
         $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage('Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL.');
+        $this->expectExceptionMessage('Yiisoft\Db\Mysql\DDLQueryBuilder::addCheck is not supported by MySQL.');
 
         parent::testDropCheck();
     }
