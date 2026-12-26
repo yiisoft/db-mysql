@@ -10,6 +10,7 @@ use Throwable;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Exception\Exception;
 use Yiisoft\Db\Mysql\Tests\Support\IntegrationTestTrait;
+use Yiisoft\Db\Mysql\Tests\Support\TestConnection;
 use Yiisoft\Db\Tests\Support\IntegrationTestCase;
 use Yiisoft\Db\Transaction\TransactionInterface;
 
@@ -74,6 +75,9 @@ final class DeadLockTest extends IntegrationTestCase
         $this->setLogFile(sys_get_temp_dir() . '/deadlock_' . posix_getpid());
 
         $this->deleteLog();
+        $this->loadFixture();
+        $this->getSharedConnection()->close();
+        TestConnection::getShared()->close();
 
         try {
             /**

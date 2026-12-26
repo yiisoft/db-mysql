@@ -11,6 +11,7 @@
   `PDO::ATTR_EMULATE_PREPARES` is disabled (@KalimeroMK)
 - New #482: Add MySQL/MariaDB implementation of `UuidValue` expression (@KalimeroMK)
 - Chg #494: Replace Psalm with PHPStan (@vjik)
+- Enh #495: Add PHP 8.6 support (@vjik)
 
 ## 2.0.0 December 05, 2025
 
