@@ -632,8 +632,8 @@ final class Schema extends AbstractPdoSchema
          * A string with the `_binary` or `_latin1` introducer is not converted by MySQL, so each run is checked on
          * its own.
          */
-        return (string) preg_replace_callback(
-            '/(?:[\xC2\xC3][\x80-\xBF])+/',
+        return preg_replace_callback(
+            '/(?:[\xC2\xC3][\x80-\xBF])++/',
             static function (array $match): string {
                 $bytes = (string) preg_replace_callback(
                     '/[\xC2\xC3][\x80-\xBF]/',
@@ -644,7 +644,7 @@ final class Schema extends AbstractPdoSchema
                 return preg_match('//u', $bytes) === 1 ? $bytes : $match[0];
             },
             $clause,
-        );
+        ) ?? $clause;
     }
 
     /**

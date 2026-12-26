@@ -318,6 +318,7 @@ final class SchemaTest extends CommonSchemaTest
         $db = $this->getSharedConnection();
         $command = $db->createCommand();
         $longString = str_repeat('x', 20000);
+        $longUnicodeString = str_repeat('ж', 15000);
 
         $command->setSql('DROP TABLE IF EXISTS `check_long`')->execute();
         $command->setSql(
@@ -328,7 +329,8 @@ final class SchemaTest extends CommonSchemaTest
                 `c` VARBINARY(9),
                 `Naïve` INT,
                 CONSTRAINT `ck_binary` CHECK (`c` <> _binary x'FF' AND `Naïve` > 0),
-                CONSTRAINT `ck_long` CHECK (`b` <> '$longString' AND `a` > 0)
+                CONSTRAINT `ck_long` CHECK (`b` <> '$longString' AND `a` > 0),
+                CONSTRAINT `ck_long_unicode` CHECK (`b` <> '$longUnicodeString' AND `a` > 0)
             ) DEFAULT CHARSET = utf8mb4
             SQL,
         )->execute();
@@ -345,6 +347,8 @@ final class SchemaTest extends CommonSchemaTest
         $this->assertSame(['c', 'Naïve'], $checks['ck_binary']->columnNames);
         $this->assertStringContainsString('`Naïve`', $checks['ck_binary']->expression);
         $this->assertSame(['a', 'b'], $checks['ck_long']->columnNames);
+        $this->assertSame(['a', 'b'], $checks['ck_long_unicode']->columnNames);
+        $this->assertStringContainsString($longUnicodeString, $checks['ck_long_unicode']->expression);
     }
 
     public function testGetTableChecksWithAnsiQuotes(): void
