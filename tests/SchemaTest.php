@@ -25,6 +25,8 @@ use Yiisoft\Db\Tests\Common\CommonSchemaTest;
 use Yiisoft\Db\Tests\Support\TestHelper;
 
 use function array_keys;
+use function array_map;
+use function strval;
 use function version_compare;
 
 /**
@@ -180,6 +182,38 @@ final class SchemaTest extends CommonSchemaTest
         $this->assertSame([TestConnection::databaseName()], $schema->getSchemaNames());
 
         $db->close();
+    }
+
+    public function testGetTableChecksWithNumericNameAndColumnNameInString(): void
+    {
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
+
+        $command->setSql('DROP TABLE IF EXISTS `check_string`')->execute();
+        $command->setSql(
+            <<<'SQL'
+            CREATE TABLE `check_string` (
+                `a` INT,
+                `b` VARCHAR(50),
+                CONSTRAINT `123` CHECK (`b` <> 'it''s `a` \\ x'),
+                CONSTRAINT `ck_both` CHECK (`b` <> '`b`' AND `a` > 0)
+            )
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_string', true);
+
+        $command->setSql('DROP TABLE `check_string`')->execute();
+
+        if (!TestConnection::isMariadb() && version_compare(TestConnection::getServerVersion(), '8.0.16', '<')) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['123', 'ck_both'], array_map(strval(...), array_keys($checks)));
+        $this->assertSame('123', $checks['123']->name);
+        $this->assertSame(['b'], $checks['123']->columnNames);
+        $this->assertSame(['a', 'b'], $checks['ck_both']->columnNames);
     }
 
     public function testGetTableChecksWithSeveralColumns(): void

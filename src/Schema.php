@@ -21,15 +21,17 @@ use Yiisoft\Db\Schema\TableSchemaInterface;
 
 use function array_change_key_case;
 use function array_column;
-use function array_filter;
 use function array_map;
 use function array_values;
 use function in_array;
 use function is_string;
 use function preg_match_all;
+use function preg_replace;
 use function str_contains;
 use function str_ireplace;
+use function str_replace;
 use function str_starts_with;
+use function stripslashes;
 use function strtolower;
 use function substr;
 use function substr_compare;
@@ -364,7 +366,7 @@ final class Schema extends AbstractPdoSchema
 
         /**
          * There is no table that lists the columns of a `CHECK` constraint, so they are found by their quoted names
-         * in the expression.
+         * in the expression. The names found inside string literals are removed afterwards.
          */
         $sql = <<<SQL
         SELECT
@@ -399,15 +401,41 @@ final class Schema extends AbstractPdoSchema
         $result = [];
 
         /**
-         * @var string $name
+         * @var int|string $name
          * @var list<array{name: string, expression: string, column_name: string|null}> $check
          */
         foreach ($checks as $name => $check) {
-            $result[$name] = new Check(
-                $name,
-                array_values(array_filter(array_column($check, 'column_name'), is_string(...))),
-                $check[0]['expression'],
+            $expression = $check[0]['expression'];
+
+            /**
+             * MySQL stores the expression escaped, MariaDB as is. A string literal is always in single quotes.
+             *
+             * @var string $withoutStrings
+             */
+            $withoutStrings = preg_replace(
+                "/'(?:[^'\\\\]|\\\\.)*'/s",
+                '',
+                $isMariaDb ? $expression : stripslashes($expression),
             );
+
+            $columnNames = [];
+
+            foreach ($check as $row) {
+                $columnName = $row['column_name'];
+
+                if (
+                    $columnName !== null
+                    && str_contains($withoutStrings, '`' . str_replace('`', '``', $columnName) . '`')
+                ) {
+                    $columnNames[] = $columnName;
+                }
+            }
+
+            /**
+             * A name that consists of digits is an integer key.
+             */
+            $name = (string) $name;
+            $result[$name] = new Check($name, $columnNames, $expression);
         }
 
         return $result;
