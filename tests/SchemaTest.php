@@ -26,6 +26,7 @@ use Yiisoft\Db\Tests\Support\TestHelper;
 
 use function array_keys;
 use function array_map;
+use function str_repeat;
 use function strval;
 use function version_compare;
 
@@ -310,6 +311,40 @@ final class SchemaTest extends CommonSchemaTest
         $this->assertSame(['a', "q'c"], $checks['ck_quote']->columnNames);
         $this->assertSame(['naïve'], $checks['ck_unicode']->columnNames);
         $this->assertStringContainsString('`naïve`', $checks['ck_unicode']->expression);
+    }
+
+    public function testGetTableChecksWithLongStringAndBinaryString(): void
+    {
+        $db = $this->getSharedConnection();
+        $command = $db->createCommand();
+        $longString = str_repeat('x', 20000);
+
+        $command->setSql('DROP TABLE IF EXISTS `check_long`')->execute();
+        $command->setSql(
+            <<<SQL
+            CREATE TABLE `check_long` (
+                `a` INT,
+                `b` TEXT,
+                `c` VARBINARY(9),
+                `Naïve` INT,
+                CONSTRAINT `ck_binary` CHECK (`c` <> _binary x'FF' AND `Naïve` > 0),
+                CONSTRAINT `ck_long` CHECK (`b` <> '$longString' AND `a` > 0)
+            ) DEFAULT CHARSET = utf8mb4
+            SQL,
+        )->execute();
+
+        $checks = $db->getSchema()->getTableChecks('check_long', true);
+
+        $command->setSql('DROP TABLE `check_long`')->execute();
+
+        if (!$this->hasCheckConstraints()) {
+            $this->assertSame([], $checks);
+            return;
+        }
+
+        $this->assertSame(['c', 'Naïve'], $checks['ck_binary']->columnNames);
+        $this->assertStringContainsString('`Naïve`', $checks['ck_binary']->expression);
+        $this->assertSame(['a', 'b'], $checks['ck_long']->columnNames);
     }
 
     public function testGetTableChecksWithAnsiQuotes(): void

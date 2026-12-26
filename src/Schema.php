@@ -628,19 +628,23 @@ final class Schema extends AbstractPdoSchema
         ]);
 
         /**
-         * Only the characters U+0080 to U+00FF may be the bytes of other characters.
+         * A run of the characters U+0080 to U+00FF is the bytes of other characters when these bytes are valid UTF-8.
+         * A string with the `_binary` or `_latin1` introducer is not converted by MySQL, so each run is checked on
+         * its own.
          */
-        if (preg_match('/[\xC4-\xFF]/', $clause) === 1) {
-            return $clause;
-        }
+        return (string) preg_replace_callback(
+            '/(?:[\xC2\xC3][\x80-\xBF])+/',
+            static function (array $match): string {
+                $bytes = (string) preg_replace_callback(
+                    '/[\xC2\xC3][\x80-\xBF]/',
+                    static fn(array $char): string => chr(ord($char[0][1]) + ($char[0][0] === "\xC3" ? 0x40 : 0)),
+                    $match[0],
+                );
 
-        $decoded = preg_replace_callback(
-            '/[\xC2\xC3][\x80-\xBF]/',
-            static fn(array $match): string => chr(ord($match[0][1]) + ($match[0][0] === "\xC3" ? 0x40 : 0)),
+                return preg_match('//u', $bytes) === 1 ? $bytes : $match[0];
+            },
             $clause,
         );
-
-        return $decoded !== null && preg_match('//u', $decoded) === 1 ? $decoded : $clause;
     }
 
     /**
@@ -656,12 +660,16 @@ final class Schema extends AbstractPdoSchema
     private function findCheckColumnNames(string $expression, array $tableColumnNames): array
     {
         preg_match_all(
-            '/\'(?:[^\'\\\\]|\\\\.|\'\')*\'|`((?:[^`]|``)+)`|"((?:[^"]|"")+)"/s',
+            '/\'[^\'\\\\]*+(?:(?:\\\\.|\'\')[^\'\\\\]*+)*+\'|`((?:[^`]++|``)+)`|"((?:[^"]++|"")+)"/s',
             $expression,
             $matches,
             PREG_SET_ORDER,
         );
 
+        /**
+         * MySQL keeps a column name as it is written in the expression, in any case. Only ASCII letters are compared
+         * case-insensitively.
+         */
         $identifiers = [];
 
         foreach ($matches as $match) {
