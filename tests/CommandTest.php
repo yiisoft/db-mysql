@@ -20,6 +20,7 @@ use Yiisoft\Db\Query\Query;
 use Yiisoft\Db\Tests\Common\CommonCommandTest;
 
 use function str_starts_with;
+use function version_compare;
 
 /**
  * @group mysql
@@ -31,7 +32,11 @@ final class CommandTest extends CommonCommandTest
     public function testAddCheck(): void
     {
         $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage('Yiisoft\Db\Mysql\DDLQueryBuilder::addCheck is not supported by MySQL.');
+        $this->expectExceptionMessage(
+            !TestConnection::isMariadb() && version_compare(TestConnection::getServerVersion(), '8.0.16', '<')
+                ? 'Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL before 8.0.16.'
+                : 'Yiisoft\Db\Mysql\DDLQueryBuilder::addCheck is not supported by MySQL.',
+        );
 
         parent::testAddCheck();
     }
@@ -75,7 +80,11 @@ final class CommandTest extends CommonCommandTest
     public function testDropCheck(): void
     {
         $this->expectException(NotSupportedException::class);
-        $this->expectExceptionMessage('Yiisoft\Db\Mysql\DDLQueryBuilder::addCheck is not supported by MySQL.');
+        $this->expectExceptionMessage(
+            !TestConnection::isMariadb() && version_compare(TestConnection::getServerVersion(), '8.0.16', '<')
+                ? 'Yiisoft\Db\Mysql\Schema::loadTableChecks is not supported by MySQL before 8.0.16.'
+                : 'Yiisoft\Db\Mysql\DDLQueryBuilder::addCheck is not supported by MySQL.',
+        );
 
         parent::testDropCheck();
     }

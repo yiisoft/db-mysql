@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Yiisoft\Db\Mysql;
 
+use Yiisoft\Db\Cache\SchemaCache;
+use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Constant\ColumnInfoSource;
 use Yiisoft\Db\Constant\ColumnType;
 use Yiisoft\Db\Constant\ReferentialAction;
@@ -25,6 +27,7 @@ use function array_map;
 use function array_values;
 use function chr;
 use function in_array;
+use function is_array;
 use function is_string;
 use function ord;
 use function preg_match;
@@ -77,6 +80,28 @@ use const PREG_SET_ORDER;
  */
 final class Schema extends AbstractPdoSchema
 {
+    /** @var array<string, string[]> */
+    private array $tableColumnNames = [];
+
+    public function __construct(
+        ConnectionInterface $db,
+        private readonly SchemaCache $schemaCache = new SchemaCache(),
+    ) {
+        parent::__construct($db, $schemaCache);
+    }
+
+    public function refresh(): void
+    {
+        parent::refresh();
+        $this->tableColumnNames = [];
+    }
+
+    public function refreshTableSchema(string $name): void
+    {
+        parent::refreshTableSchema($name);
+        unset($this->tableColumnNames[$this->clearFullName($name)]);
+    }
+
     /**
      * Returns the foreign keys of other tables that reference the table, including a table that was dropped with
      * `FOREIGN_KEY_CHECKS` disabled. Foreign keys of the table that reference the table itself are skipped.
@@ -156,7 +181,10 @@ final class Schema extends AbstractPdoSchema
             ],
         )->queryAll();
 
+        $fullName = $this->resolveFullName($tableName, $schemaName);
+
         if (empty($columns)) {
+            unset($this->tableColumnNames[$fullName]);
             return false;
         }
 
@@ -185,6 +213,8 @@ final class Schema extends AbstractPdoSchema
                 $table->sequenceName('');
             }
         }
+
+        $this->tableColumnNames[$fullName] = $table->getColumnNames();
 
         return true;
     }
@@ -348,6 +378,11 @@ final class Schema extends AbstractPdoSchema
         return $this->db->getColumnFactory()->fromDbType($dbType, $columnInfo);
     }
 
+    /**
+     * @throws NotSupportedException
+     *
+     * @return list<Check>
+     */
     protected function loadTableChecks(string $tableName): array
     {
         $serverVersion = $this->db->getServerInfo()->getVersion();
@@ -358,7 +393,7 @@ final class Schema extends AbstractPdoSchema
          * `information_schema.CHECK_CONSTRAINTS` table.
          */
         if (!$isMariaDb && version_compare($serverVersion, '8.0.16', '<')) {
-            return [];
+            throw new NotSupportedException(__METHOD__ . ' is not supported by MySQL before 8.0.16.');
         }
 
         /**
@@ -404,17 +439,7 @@ final class Schema extends AbstractPdoSchema
             return [];
         }
 
-        $sql = <<<SQL
-        SELECT `c`.`COLUMN_NAME`
-        FROM `information_schema`.`COLUMNS` AS `c`
-        WHERE
-            `c`.`TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
-            `c`.`TABLE_NAME` = :tableName
-        ORDER BY `c`.`ORDINAL_POSITION` ASC
-        SQL;
-
-        /** @var list<string> $tableColumnNames */
-        $tableColumnNames = $this->db->createCommand($sql, $params)->queryColumn();
+        $tableColumnNames = $this->getTableColumnNames($tableName, $params);
 
         /** @var list<array{name: string, expression: string}> $checks */
         $checks = array_map(array_change_key_case(...), $checks);
@@ -425,7 +450,7 @@ final class Schema extends AbstractPdoSchema
                 ? $check['expression']
                 : $this->decodeCheckClause($check['expression']);
 
-            $result[$check['name']] = new Check(
+            $result[] = new Check(
                 $check['name'],
                 $this->findCheckColumnNames($expression, $tableColumnNames),
                 $expression,
@@ -635,7 +660,8 @@ final class Schema extends AbstractPdoSchema
         return preg_replace_callback(
             '/(?:[\xC2\xC3][\x80-\xBF])++/',
             static function (array $match): string {
-                $bytes = (string) preg_replace_callback(
+                /** @var string $bytes */
+                $bytes = preg_replace_callback(
                     '/[\xC2\xC3][\x80-\xBF]/',
                     static fn(array $char): string => chr(ord($char[0][1]) + ($char[0][0] === "\xC3" ? 0x40 : 0)),
                     $match[0],
@@ -689,6 +715,42 @@ final class Schema extends AbstractPdoSchema
         }
 
         return $result;
+    }
+
+    /**
+     * @param array{':schemaName': string|null, ':tableName': string} $params
+     *
+     * @return string[]
+     */
+    private function getTableColumnNames(string $tableName, array $params): array
+    {
+        if (isset($this->tableColumnNames[$tableName])) {
+            return $this->tableColumnNames[$tableName];
+        }
+
+        if ($this->schemaCache->isEnabled() && !$this->schemaCache->isExcluded($tableName)) {
+            $metadata = $this->schemaCache->get($this->getCacheKey($tableName));
+
+            if (
+                is_array($metadata)
+                && ($metadata[self::CACHE_VERSION] ?? null) === self::SCHEMA_CACHE_VERSION
+                && ($metadata[SchemaInterface::SCHEMA] ?? null) instanceof TableSchemaInterface
+            ) {
+                return $metadata[SchemaInterface::SCHEMA]->getColumnNames();
+            }
+        }
+
+        $sql = <<<SQL
+        SELECT `c`.`COLUMN_NAME`
+        FROM `information_schema`.`COLUMNS` AS `c`
+        WHERE
+            `c`.`TABLE_SCHEMA` = COALESCE(:schemaName, DATABASE()) AND
+            `c`.`TABLE_NAME` = :tableName
+        ORDER BY `c`.`ORDINAL_POSITION` ASC
+        SQL;
+
+        /** @var string[] */
+        return $this->db->createCommand($sql, $params)->queryColumn();
     }
 
     /**

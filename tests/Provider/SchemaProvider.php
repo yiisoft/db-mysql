@@ -276,7 +276,10 @@ final class SchemaProvider extends \Yiisoft\Db\Tests\Provider\SchemaProvider
         if (TestConnection::isMariadb()) {
             $constraints['1: check'][2] = [new Check('', ['C_check'], "`C_check` <> ''")];
         } elseif (version_compare($serverVersion, '8.0.16', '<')) {
-            $constraints['1: check'][2] = [];
+            $constraints['1: check'][2] = false;
+            $constraints['2: check'][2] = false;
+            $constraints['3: check'][2] = false;
+            $constraints['4: check'][2] = false;
         } else {
             $constraints['1: check'][2] = [new Check('', ['C_check'], "(`C_check` <> _utf8mb4'')")];
         }
