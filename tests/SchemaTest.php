@@ -541,6 +541,65 @@ final class SchemaTest extends CommonSchemaTest
         $this->assertSame(['a', 'b"c'], $checks[0]->columnNames);
     }
 
+    public function testGetTableChecksSavesColumnNames(): void
+    {
+        if (!$this->hasCheckConstraints()) {
+            $this->markTestSkipped('MySQL before 8.0.16 does not support CHECK constraints.');
+        }
+
+        $db = $this->createConnection();
+        $command = $db->createCommand();
+
+        $command->setSql('DROP TABLE IF EXISTS `check_saved_cols`')->execute();
+        $command->setSql(
+            'CREATE TABLE `check_saved_cols` (`a` INT, CONSTRAINT `ck_saved_a` CHECK (`a` > 0))',
+        )->execute();
+
+        $getSaved = static fn(Schema $schema): mixed => Assert::getPropertyValue($schema, 'tableColumnNames');
+
+        $databaseName = TestConnection::databaseName();
+        $schemaCache = TestHelper::createMemorySchemaCache();
+        $schema = new Schema($db, $schemaCache);
+
+        $schema->getTableChecks('`check_saved_cols`');
+        $this->assertSame(['check_saved_cols' => ['a']], $getSaved($schema));
+
+        $schema->getTableChecks("`$databaseName`.`check_saved_cols`");
+        $this->assertSame(
+            ['check_saved_cols' => ['a'], "$databaseName.check_saved_cols" => ['a']],
+            $getSaved($schema),
+        );
+
+        $command->setSql(
+            'ALTER TABLE `check_saved_cols` ADD `b` INT, ADD CONSTRAINT `ck_saved_b` CHECK (`b` > 0)',
+        )->execute();
+
+        $checks = $schema->getTableChecks('{{%check_saved_cols}}', true);
+        $this->assertCount(2, $checks);
+        $this->assertSame(['b'], $checks[1]->columnNames);
+
+        $schema->refresh();
+        $this->assertNotNull($schema->getTableSchema('check_saved_cols'));
+
+        $cachedSchema = new Schema($db, $schemaCache);
+        $cachedSchema->getTableChecks('check_saved_cols');
+        $this->assertSame(['check_saved_cols' => ['a', 'b']], $getSaved($cachedSchema));
+
+        $command->setSql(
+            'ALTER TABLE `check_saved_cols` ADD `1` INT, ADD CONSTRAINT `ck_saved_c` CHECK (`1` > 0)',
+        )->execute();
+
+        $checks = $cachedSchema->getTableChecks('check_saved_cols', true);
+        $this->assertCount(3, $checks);
+        $this->assertSame(['1'], $checks[2]->columnNames);
+
+        $this->assertNotNull($cachedSchema->getTableSchema('check_saved_cols', true));
+        $this->assertSame(['1'], $cachedSchema->getTableChecks('check_saved_cols')[2]->columnNames);
+
+        $command->setSql('DROP TABLE `check_saved_cols`')->execute();
+        $db->close();
+    }
+
     public function testGetTableChecksReusesLoadedColumns(): void
     {
         if (!$this->hasCheckConstraints()) {

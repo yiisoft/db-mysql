@@ -102,6 +102,21 @@ final class Schema extends AbstractPdoSchema
         unset($this->tableColumnNames[$this->clearFullName($name)]);
     }
 
+    public function getTableChecks(string $name, bool $refresh = false): array
+    {
+        if ($refresh) {
+            $rawName = $this->clearFullName($name);
+            unset($this->tableColumnNames[$rawName]);
+
+            // The cached table schema may hold outdated columns.
+            if ($this->schemaCache->isEnabled()) {
+                $this->schemaCache->remove($this->getCacheKey($rawName));
+            }
+        }
+
+        return parent::getTableChecks($name, $refresh);
+    }
+
     /**
      * Returns the foreign keys of other tables that reference the table, including a table that was dropped with
      * `FOREIGN_KEY_CHECKS` disabled. Foreign keys of the table that reference the table itself are skipped.
@@ -439,7 +454,7 @@ final class Schema extends AbstractPdoSchema
             return [];
         }
 
-        $tableColumnNames = $this->getTableColumnNames($tableName, $params);
+        $tableColumnNames = $this->getTableColumnNames($params);
 
         /** @var list<array{name: string, expression: string}> $checks */
         $checks = array_map(array_change_key_case(...), $checks);
@@ -709,6 +724,9 @@ final class Schema extends AbstractPdoSchema
         $result = [];
 
         foreach ($tableColumnNames as $columnName) {
+            // PHP converts a column name of digits to an integer when it is an array key.
+            $columnName = (string) $columnName;
+
             if (isset($identifiers[strtolower($columnName)])) {
                 $result[] = $columnName;
             }
@@ -722,21 +740,23 @@ final class Schema extends AbstractPdoSchema
      *
      * @return string[]
      */
-    private function getTableColumnNames(string $tableName, array $params): array
+    private function getTableColumnNames(array $params): array
     {
-        if (isset($this->tableColumnNames[$tableName])) {
-            return $this->tableColumnNames[$tableName];
+        $fullName = $this->resolveFullName($params[':tableName'], $params[':schemaName'] ?? '');
+
+        if (isset($this->tableColumnNames[$fullName])) {
+            return $this->tableColumnNames[$fullName];
         }
 
-        if ($this->schemaCache->isEnabled() && !$this->schemaCache->isExcluded($tableName)) {
-            $metadata = $this->schemaCache->get($this->getCacheKey($tableName));
+        if ($this->schemaCache->isEnabled() && !$this->schemaCache->isExcluded($fullName)) {
+            $metadata = $this->schemaCache->get($this->getCacheKey($fullName));
 
             if (
                 is_array($metadata)
                 && ($metadata[self::CACHE_VERSION] ?? null) === self::SCHEMA_CACHE_VERSION
                 && ($metadata[SchemaInterface::SCHEMA] ?? null) instanceof TableSchemaInterface
             ) {
-                return $metadata[SchemaInterface::SCHEMA]->getColumnNames();
+                return $this->tableColumnNames[$fullName] = $metadata[SchemaInterface::SCHEMA]->getColumnNames();
             }
         }
 
@@ -749,8 +769,10 @@ final class Schema extends AbstractPdoSchema
         ORDER BY `c`.`ORDINAL_POSITION` ASC
         SQL;
 
-        /** @var string[] */
-        return $this->db->createCommand($sql, $params)->queryColumn();
+        /** @var string[] $columnNames */
+        $columnNames = $this->db->createCommand($sql, $params)->queryColumn();
+
+        return $this->tableColumnNames[$fullName] = $columnNames;
     }
 
     /**
